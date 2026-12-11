@@ -305,7 +305,7 @@ export function forwardStep(id: string, steps = 1): ForwardReport {
   for (let k = 0; k < steps; k++) {
     rep.steps++; const per = rep.account.equity / rep.symbols.length; const actions: ForwardReport["log"][number]["actions"] = [];
     for (const s of rep.symbols) {
-      const c = useScore(s, rep.use_council), px = quote(s).price * (1 + (rep.steps * 0.0013 * (c.score + 0.2))), ind = indicators(s);
+      const c = councilScore(s, rep.use_council), px = quote(s).price * (1 + (rep.steps * 0.0013 * (c.score + 0.2))), ind = indicators(s);
       const base = strategyExposure(rep.strategy, ind), tgt = Math.max(0, Math.min(1, base * (1 + 0.5 * c.score)));
       const h = (hold[s] ??= { qty: 0, avg: 0 }), want = (per * tgt) / px, delta = want - h.qty;
       if (Math.abs(delta * px) > Math.max(50, rep.account.equity * 0.005)) { if (delta > 0) { h.avg = (h.avg * h.qty + delta * px) / want; } h.qty = want; rep.account.cash -= delta * px; actions.push({ symbol: s, side: delta > 0 ? "buy" : "sell", qty: +Math.abs(delta).toFixed(4), price: px, target_exposure: +tgt.toFixed(3), council: rep.use_council ? { action: c.action, score: c.score } : null }); }
@@ -318,7 +318,7 @@ export function forwardStep(id: string, steps = 1): ForwardReport {
   const eq = rep.equity_history.map((e) => e.equity); rep.metrics = { total_return: +(eq[eq.length - 1] / eq[0] - 1).toFixed(4), days: eq.length };
   return rep;
 }
-function useScore(s: string, useCouncil: boolean) { if (!useCouncil) return { action: "HOLD", score: 0 }; const c = council(s); return { action: c.recommendation.action, score: c.final.score }; }
+function councilScore(s: string, useCouncil: boolean) { if (!useCouncil) return { action: "HOLD", score: 0 }; const c = council(s); return { action: c.recommendation.action, score: c.final.score }; }
 function strategyExposure(strategy: string, ind: Indicators): number {
   const mom = ind.sma20! > ind.sma50! && (ind.return_3m ?? 0) > 0 ? 1 : 0, mr = ind.rsi14! < 30 ? 1 : 0, fund = 0.7;
   return strategy === "momentum" ? mom : strategy === "mean_reversion" ? mr : strategy === "fundamental" ? fund : 0.4 * mom + 0.2 * mr + 0.4 * fund;
