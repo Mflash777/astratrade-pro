@@ -16,7 +16,7 @@ class SentimentAnalyst(Persona):
         sig = self.relevant_signals(bundle)
         score, conf = self.weighted(sig)
         news = next((s for s in sig if s["category"] == "news"), None)
-        social = next((s["details"] for s in sig if s["category"] == "social"), {})
+        social: dict[str, Any] = next((s["details"] for s in sig if s["category"] == "social"), {})
         points = []
         if news:
             heads = news["details"].get("headlines", [])

@@ -13,7 +13,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from .auth import hash_password
 from .config import get_settings
 from .db import SessionLocal, User, init_db
-from .routers import auth, brokers, council, market, portfolio, simulation
+from .routers import auth, brokers, council, market, portfolio, quant, simulation
 
 settings = get_settings()
 
@@ -43,7 +43,7 @@ app = FastAPI(
 app.add_middleware(CORSMiddleware, allow_origins=settings.cors_list, allow_credentials=True,
                    allow_methods=["*"], allow_headers=["*"])
 
-for r in (auth.router, market.router, council.router, brokers.router, simulation.router, portfolio.router):
+for r in (auth.router, market.router, council.router, brokers.router, simulation.router, portfolio.router, quant.router):
     app.include_router(r)
 
 

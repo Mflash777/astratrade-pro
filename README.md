@@ -96,6 +96,13 @@ cd frontend && npm run lint && npm run typecheck
 
 Open the palette with `/` or `⌘K`, type `NVDA DES`, press Enter.
 
+## Quant engine
+
+`quant/` adds checked market data, a Finviz-style screener, five trade setups, account-based position sizing, a
+portfolio backtester with real costs and an out-of-sample test, and a five-model scenario simulator. Try
+`python -m quant plan NVDA --equity 10000`. Orders still go through the approval flow, on Alpaca paper trading
+by default. See [docs/QUANT.md](docs/QUANT.md) for setup, data source costs and the honest limits.
+
 ## Trade approval flow
 
 1. `POST /api/brokers/recommend` — the Council proposes a trade; it is stored as **pending** with a one-time token.
@@ -118,6 +125,7 @@ See `.env.example`. Everything is optional; mock data fills any gap.
 
 ## Documentation
 
+- [docs/QUANT.md](docs/QUANT.md) — quant engine, data sources and keys
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) — components, data flow, security model
 - [docs/API.md](docs/API.md) — every endpoint with request/response examples
 - [docs/ADDING_BROKERS.md](docs/ADDING_BROKERS.md) — implement a new connector

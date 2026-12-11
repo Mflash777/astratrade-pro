@@ -56,7 +56,8 @@ class PaperBroker(BrokerConnector):
             res = self._result(order, "accepted", None)
             self.orders.append(res)
             return res
-        qty = order.qty if order.qty is not None else float(order.notional) / px
+        qty = order.qty if order.qty is not None else float(order.notional or 0.0) / px
+        # The built-in paper broker fills the entry only; bracket legs (stop/target) are recorded but not simulated.
         cost = qty * px
         h = self.holdings.setdefault(sym, {"qty": 0.0, "avg": 0.0})
         if order.side == "buy":

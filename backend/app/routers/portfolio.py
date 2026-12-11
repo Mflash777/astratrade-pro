@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+from typing import Any
 
 import numpy as np
 from fastapi import APIRouter, Depends, HTTPException, Request
@@ -18,7 +19,7 @@ from .council import get_council
 
 router = APIRouter(prefix="/api/portfolio", tags=["portfolio"])
 
-SCENARIOS = {
+SCENARIOS: dict[str, dict[str, Any]] = {
     "rate_hike_100bp": {"label": "Fed hikes 100bp", "index_shock": -0.08},
     "rate_cut_100bp": {"label": "Fed cuts 100bp", "index_shock": 0.06},
     "recession": {"label": "Recession", "index_shock": -0.25},
@@ -84,7 +85,7 @@ def risk(broker: str | None = None, user: User = Depends(get_current_user)) -> d
         "concentration_hhi": round(hhi, 4), "effective_positions": round(1 / hhi, 2),
         "per_position": [{"symbol": s, "weight": round(float(w), 4), "beta": round(b, 3),
                           "vol": round(float(rets[:, i].std() * math.sqrt(252)), 4)}
-                         for i, (s, w, b) in enumerate(zip(symbols, weights, betas))],
+                         for i, (s, w, b) in enumerate(zip(symbols, weights, betas, strict=True))],
         "correlation": {"symbols": symbols, "matrix": [[round(float(x), 3) for x in row] for row in corr]},
         "scenarios": scenarios,
     }

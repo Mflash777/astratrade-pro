@@ -78,8 +78,25 @@ class AlpacaConnector(BrokerConnector):
             body["stop_price"] = str(order.stop_price)
         if order.client_order_id:
             body["client_order_id"] = order.client_order_id
+        if order.is_bracket:
+            body["order_class"] = "bracket" if order.take_profit_price is not None and order.stop_loss_price is not None else "oto"
+            if order.take_profit_price is not None:
+                body["take_profit"] = {"limit_price": str(round(order.take_profit_price, 2))}
+            if order.stop_loss_price is not None:
+                body["stop_loss"] = {"stop_price": str(round(order.stop_loss_price, 2))}
         o = self._req("POST", "/v2/orders", json=body)
         return self._to_result(o)
+
+    def clock(self) -> dict[str, Any]:
+        """Market open/closed and next open/close times."""
+        return self._req("GET", "/v2/clock")
+
+    def asset(self, symbol: str) -> dict[str, Any]:
+        """Tradable / fractionable / shortable flags for a symbol."""
+        return self._req("GET", f"/v2/assets/{symbol.upper()}")
+
+    def portfolio_history(self, period: str = "1M", timeframe: str = "1D") -> dict[str, Any]:
+        return self._req("GET", "/v2/account/portfolio/history", params={"period": period, "timeframe": timeframe})
 
     def list_orders(self, status: str = "all", limit: int = 50) -> list[OrderResult]:
         rows = self._req("GET", "/v2/orders", params={"status": status, "limit": limit})

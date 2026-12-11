@@ -52,6 +52,9 @@ CREATE TABLE IF NOT EXISTS trade_recommendations (
     status          VARCHAR(16) NOT NULL DEFAULT 'pending'
                     CHECK (status IN ('pending', 'approved', 'rejected', 'submitted', 'failed')),
     broker_order_id VARCHAR(64),
+    take_profit_price DOUBLE PRECISION,
+    stop_loss_price DOUBLE PRECISION,
+    plan_json       TEXT,
     created_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
     decided_at      TIMESTAMPTZ
 );

@@ -15,10 +15,10 @@ class PoliticalAnalyst(Persona):
     def analyze(self, bundle: dict[str, Any]) -> PersonaOpinion:
         sig = self.relevant_signals(bundle)
         score, conf = self.weighted(sig)
-        pol = next((s["details"] for s in sig if s["source"] == "political"), {"events": []})
-        congress = next((s["details"] for s in sig if s["source"] == "congress_trading"), {"trades": [], "live": False})
-        events = pol.get("events", [])
-        trades = congress.get("trades", [])
+        pol: dict[str, Any] = next((s["details"] for s in sig if s["source"] == "political"), {"events": []})
+        congress: dict[str, Any] = next((s["details"] for s in sig if s["source"] == "congress_trading"), {"trades": [], "live": False})
+        events: list[dict[str, Any]] = pol.get("events", [])
+        trades: list[dict[str, Any]] = congress.get("trades", [])
         points = [f"{e['event']} ({e['date']}, {e['risk']} risk)" for e in events[:3]] or ["No sector-specific political catalysts in window"]
         if trades:
             buys = sum(1 for t in trades if "purchase" in t["transaction"].lower())
