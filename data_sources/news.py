@@ -32,6 +32,12 @@ def lexicon_sentiment(text: str) -> float:
 
 
 def get_news(symbol: str, limit: int = 8) -> list[dict[str, Any]]:
+    """Alpaca/Benzinga news first (free with an Alpaca account), then NewsAPI, then clearly-labelled mock headlines."""
+    from .alpaca_data import news as alpaca_news
+    items = alpaca_news([symbol], limit=limit)
+    if items:
+        return [{"title": n["headline"], "source": n["source"], "published": n["published_at"], "url": n["url"],
+                 "sentiment": round(lexicon_sentiment(f"{n['headline']} {n['summary']}"), 3), "provider": "alpaca"} for n in items]
     key = os.getenv("NEWS_API_KEY")
     if key:
         try:
@@ -41,7 +47,7 @@ def get_news(symbol: str, limit: int = 8) -> list[dict[str, Any]]:
             arts = r.json().get("articles") or []
             if arts:
                 return [{"title": a["title"], "source": a["source"]["name"], "published": a["publishedAt"],
-                         "url": a["url"], "sentiment": round(lexicon_sentiment(a["title"] or ""), 3)} for a in arts]
+                         "url": a["url"], "sentiment": round(lexicon_sentiment(a["title"] or ""), 3), "provider": "newsapi"} for a in arts]
         except (httpx.HTTPError, ValueError, KeyError):
             pass
     src = NewsSentimentSource()
@@ -60,9 +66,9 @@ def get_news(symbol: str, limit: int = 8) -> list[dict[str, Any]]:
     ]
     picks = rng.sample(templates, min(limit, len(templates)))
     now = datetime.now(timezone.utc)
-    return [{"title": t, "source": rng.choice(["Reuters", "Bloomberg", "WSJ", "CNBC", "FT"]),
+    return [{"title": f"[MOCK] {t}", "source": "mock", "mock": True,
              "published": (now - timedelta(hours=rng.randint(1, 72))).isoformat(),
-             "url": f"https://example.com/news/{symbol.lower()}/{i}", "sentiment": round(lexicon_sentiment(t), 3)}
+             "url": "", "sentiment": round(lexicon_sentiment(t), 3), "provider": "mock"}
             for i, t in enumerate(picks)]
 
 
@@ -109,6 +115,7 @@ def get_prediction_markets(query: str = "fed") -> list[dict[str, Any]]:
 
 
 def get_political_events() -> list[dict[str, Any]]:
+    """ILLUSTRATIVE ONLY: placeholder events with made-up dates. Signals built from them are marked mock."""
     today = datetime.now(timezone.utc).date()
     return [
         {"date": (today + timedelta(days=21)).isoformat(), "event": "US midterm elections", "risk": "high",
@@ -125,6 +132,14 @@ def get_political_events() -> list[dict[str, Any]]:
 
 
 def get_analyst_consensus(symbol: str) -> dict[str, Any]:
+    from .yahoo_extras import analyst_view
+    real = analyst_view(symbol)
+    if real:
+        return {"symbol": real["symbol"], "buy": real["buy_total"], "hold": real["hold"], "sell": real["sell_total"],
+                "consensus": real["consensus"] or ("Buy" if real["buy_total"] > real["hold"] + real["sell_total"] else "Hold"),
+                "target_upside_pct": real["target_upside_pct"] or 0.0, "target_mean": real["target_mean"],
+                "target_low": real["target_low"], "target_high": real["target_high"], "analysts": real["analysts"],
+                "source": "yahoo"}
     rng = AnalystSource().rng(symbol, "analyst")
     buy, hold = rng.randint(8, 30), rng.randint(2, 12)
     sell = rng.randint(0, 5)
@@ -140,8 +155,9 @@ class NewsSentimentSource(SignalSource):
     def fetch(self, symbol: str) -> list[Signal]:
         items = get_news(symbol)
         avg = sum(i["sentiment"] for i in items) / max(len(items), 1)
-        return [Signal(self.name, "news", symbol, f"Headline sentiment across {len(items)} stories",
-                       score=avg, confidence=0.55, details={"headlines": items})]
+        mock = any(i.get("mock") for i in items)
+        return [Signal(self.name, "news", symbol, f"Headline sentiment across {len(items)} stories" + (" [MOCK]" if mock else ""),
+                       score=avg, confidence=0.15 if mock else 0.55, details={"headlines": items, "mock": mock})]
 
 
 class SocialSentimentSource(SignalSource):
@@ -153,7 +169,7 @@ class SocialSentimentSource(SignalSource):
         plat = sum(s["platforms"].values()) / 3
         crowd = (s["bullish_pct"] - 50) / 50
         return [Signal(self.name, "social", symbol, f"Social buzz: {s['mentions_24h']:,} mentions, {s['bullish_pct']}% bullish",
-                       score=(plat + crowd) / 2, confidence=0.35, details=s)]
+                       score=(plat + crowd) / 2, confidence=0.1, details={**s, "mock": True})]
 
 
 class PredictionMarketSource(SignalSource):
@@ -171,7 +187,8 @@ class PredictionMarketSource(SignalSource):
             elif "recession" in q or "tariff" in q:
                 score -= (p - 0.3)
         return [Signal(self.name, "prediction", symbol, f"Prediction-market implied macro stance ({len(markets)} markets)",
-                       score=max(-1, min(1, score)), confidence=0.45, details={"markets": markets})]
+                       score=max(-1, min(1, score)), confidence=0.45, details={"markets": markets,
+                                                                               "mock": all(m.get("source") == "mock" for m in markets)})]
 
 
 class PoliticalSource(SignalSource):
@@ -185,7 +202,7 @@ class PoliticalSource(SignalSource):
         relevant = [e for e in events if sector in e["sectors"] or "Index" in e["sectors"]]
         risk = sum(0.3 if e["risk"] == "high" else 0.15 for e in relevant)
         return [Signal(self.name, "political", symbol, f"{len(relevant)} upcoming political/regulatory events affecting {sector}",
-                       score=-min(1.0, risk), confidence=0.5, details={"events": relevant, "all_events": events})]
+                       score=-min(1.0, risk), confidence=0.1, details={"events": relevant, "all_events": events, "mock": True})]
 
 
 class AnalystSource(SignalSource):
@@ -194,7 +211,8 @@ class AnalystSource(SignalSource):
 
     def fetch(self, symbol: str) -> list[Signal]:
         a = get_analyst_consensus(symbol)
-        total = a["buy"] + a["hold"] + a["sell"]
+        total = max(a["buy"] + a["hold"] + a["sell"], 1)
+        mock = a.get("source") == "mock"
         score = (a["buy"] - a["sell"]) / total * 0.6 + max(-1, min(1, a["target_upside_pct"] / 25)) * 0.4
         return [Signal(self.name, "analyst", symbol, f"Analyst consensus {a['consensus']} ({a['buy']}B/{a['hold']}H/{a['sell']}S)",
-                       score=score, confidence=0.5, details=a)]
+                       score=score, confidence=0.15 if mock else 0.5, details={**a, "mock": mock})]

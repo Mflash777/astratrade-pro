@@ -90,8 +90,14 @@ class MacroSource(SignalSource):
                    score=max(-1, min(1, (m["gdp_growth"] - 1.5) / 2 - (m["unemployment_rate"] - 4.0) / 3)), confidence=0.65,
                    details={"gdp": m["gdp_growth"], "unemployment": m["unemployment_rate"]}),
         ]
+        mock = m.get("source") == "mock"
+        for sig in signals:
+            sig.details["mock"] = mock
+            if mock:
+                sig.confidence = min(sig.confidence, 0.15)
         cal = get_economic_calendar(7)
         high = [e for e in cal if e["impact"] == "high"]
-        signals.append(Signal(self.name, "calendar", symbol, f"{len(high)} high-impact macro events in next 7 days",
-                              score=-0.15 * len(high), confidence=0.5, details={"events": cal}))
+        # The calendar is a fixed placeholder schedule, not real release dates.
+        signals.append(Signal(self.name, "calendar", symbol, f"{len(high)} high-impact macro events in next 7 days [illustrative]",
+                              score=-0.15 * len(high), confidence=0.1, details={"events": cal, "mock": True}))
         return signals

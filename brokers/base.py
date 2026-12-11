@@ -70,6 +70,13 @@ class OrderRequest:
     user_approved: bool = False
     approval_token: str | None = None
     client_order_id: str | None = None
+    # Bracket orders: an entry plus a take-profit limit and a stop-loss, placed together at the broker.
+    take_profit_price: float | None = None
+    stop_loss_price: float | None = None
+
+    @property
+    def is_bracket(self) -> bool:
+        return self.take_profit_price is not None or self.stop_loss_price is not None
 
     def validate(self) -> None:
         if not self.symbol:
@@ -84,6 +91,17 @@ class OrderRequest:
             raise BrokerError("limit_price required for limit orders")
         if self.order_type in ("stop", "stop_limit") and self.stop_price is None:
             raise BrokerError("stop_price required for stop orders")
+        if self.is_bracket:
+            if self.notional is not None or (self.qty is not None and self.qty != int(self.qty)):
+                raise BrokerError("bracket orders need a whole-share qty")
+            if self.time_in_force not in ("day", "gtc"):
+                raise BrokerError("bracket orders must be day or gtc")
+            ref = self.limit_price
+            if self.side == "buy":
+                if self.stop_loss_price is not None and ref is not None and self.stop_loss_price >= ref:
+                    raise BrokerError("stop-loss must be below the entry price for a buy")
+                if self.take_profit_price is not None and ref is not None and self.take_profit_price <= ref:
+                    raise BrokerError("take-profit must be above the entry price for a buy")
         if not self.user_approved:
             raise ApprovalRequired("Order has not been approved by the user")
 

@@ -14,6 +14,7 @@ a specific path (useful for tests, or if Yahoo rate-limits you).
 
 from __future__ import annotations
 
+import hashlib
 import math
 import os
 import time
@@ -48,7 +49,8 @@ BASE_PRICES: dict[str, float] = {
 
 def synthetic_history(symbol: str, days: int = 365, seed_salt: str = "") -> pd.DataFrame:
     """Deterministic GBM price path with realistic volume."""
-    seed = abs(hash((symbol.upper(), seed_salt))) % (2**32)
+    # sha256, not hash(): Python randomizes str hashes per process, which made "deterministic" data change on restart.
+    seed = int(hashlib.sha256(f"{symbol.upper()}:{seed_salt}".encode()).hexdigest()[:8], 16)
     rng = np.random.default_rng(seed)
     base = BASE_PRICES.get(symbol.upper(), 100.0)
     mu, sigma = 0.08 / 252, 0.25 / math.sqrt(252)
@@ -120,10 +122,17 @@ def _alpaca_bars(symbol: str, days: int) -> pd.DataFrame | None:
 
 
 def get_history(symbol: str, days: int = 365) -> pd.DataFrame:
+    """Raw daily bars for charts and the Council. ``df.attrs["source"]`` says which provider answered.
+    For backtests and sizing use :func:`quant.data.load_bars`, which adjusts for splits and refuses synthetic data."""
     df = _yfinance_bars(symbol.upper(), days)
+    source = "yahoo"
     if df is None:
-        df = _alpaca_bars(symbol.upper(), days)
-    return df if df is not None else synthetic_history(symbol, days)
+        df, source = _alpaca_bars(symbol.upper(), days), "alpaca"
+    if df is None:
+        df, source = synthetic_history(symbol, days), "synthetic"
+    df = df.copy()
+    df.attrs["source"] = source
+    return df
 
 
 def is_live_history(symbol: str, days: int = 365) -> bool:
@@ -191,6 +200,7 @@ class MarketDataSource(SignalSource):
     def fetch(self, symbol: str) -> list[Signal]:
         df = get_history(symbol, 365)
         ind = compute_indicators(df)
+        synthetic = df.attrs.get("source") == "synthetic"
         signals: list[Signal] = []
         price = ind["price"]
 
@@ -214,4 +224,9 @@ class MarketDataSource(SignalSource):
         signals.append(Signal(self.name, "market", symbol, "Realized volatility (30d)",
                               score=-min(1.0, ind["volatility_30d_annualized"] / 0.6), confidence=0.6,
                               details={"volatility": ind["volatility_30d_annualized"], "volume_ratio": ind["volume_ratio"]}))
+        for sig in signals:
+            sig.details["mock"] = synthetic
+            sig.details["data_source"] = df.attrs.get("source")
+            if synthetic:
+                sig.confidence = min(sig.confidence, 0.15)
         return signals

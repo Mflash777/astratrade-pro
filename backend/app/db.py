@@ -4,7 +4,7 @@ import json
 from collections.abc import Generator
 from datetime import datetime, timezone
 
-from sqlalchemy import Boolean, DateTime, Float, ForeignKey, Integer, String, Text, create_engine
+from sqlalchemy import Boolean, DateTime, Float, ForeignKey, Integer, String, Text, create_engine, inspect, text
 from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column, relationship, sessionmaker
 
 from .config import get_settings
@@ -73,6 +73,9 @@ class TradeRecommendation(Base):
     rationale: Mapped[str] = mapped_column(Text, default="")
     status: Mapped[str] = mapped_column(String(16), default="pending")  # pending | approved | rejected | submitted | failed
     broker_order_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    take_profit_price: Mapped[float | None] = mapped_column(Float, nullable=True)
+    stop_loss_price: Mapped[float | None] = mapped_column(Float, nullable=True)
+    plan_json: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     decided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
@@ -88,8 +91,19 @@ class CouncilRun(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
 
+_ADDED_COLUMNS = {"trade_recommendations": {"take_profit_price": "FLOAT", "stop_loss_price": "FLOAT", "plan_json": "TEXT"}}
+
+
 def init_db() -> None:
     Base.metadata.create_all(engine)
+    # create_all never alters existing tables, so add columns introduced after a database was first created.
+    insp = inspect(engine)
+    with engine.begin() as conn:
+        for table, cols in _ADDED_COLUMNS.items():
+            have = {c["name"] for c in insp.get_columns(table)}
+            for name, typ in cols.items():
+                if name not in have:
+                    conn.execute(text(f"ALTER TABLE {table} ADD COLUMN {name} {typ}"))
 
 
 def get_db() -> Generator[Session, None, None]:

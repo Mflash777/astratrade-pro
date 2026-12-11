@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 
@@ -20,6 +21,15 @@ DEFAULT_SOURCES: list[type[SignalSource]] = [
 ]
 
 
+def allow_mock() -> bool:
+    """``ALLOW_MOCK_DATA=false`` drops every mock/synthetic signal so the Council only weighs real data."""
+    return os.getenv("ALLOW_MOCK_DATA", "true").lower() != "false"
+
+
+def is_mock(sig: Signal) -> bool:
+    return bool(sig.details.get("mock"))
+
+
 class IntelligenceAggregator:
     def __init__(self, sources: list[SignalSource] | None = None) -> None:
         self.sources = sources or [cls() for cls in DEFAULT_SOURCES]
@@ -30,6 +40,8 @@ class IntelligenceAggregator:
         with ThreadPoolExecutor(max_workers=6) as pool:
             for result in pool.map(lambda s: self._safe(s, symbol), self.sources):
                 signals.extend(result)
+        if not allow_mock():
+            signals = [s for s in signals if not is_mock(s)]
         return signals
 
     @staticmethod
@@ -51,4 +63,11 @@ class IntelligenceAggregator:
             "macro": get_macro_snapshot(),
             "signals": [s.to_dict() for s in signals],
             "summary": signal_summary(signals),
+            "data_quality": {
+                "real_signals": sum(1 for s in signals if not is_mock(s)),
+                "mock_signals": sum(1 for s in signals if is_mock(s)),
+                "mock_sources": sorted({s.source for s in signals if is_mock(s)}),
+                "price_source": hist.attrs.get("source"),
+                "mock_allowed": allow_mock(),
+            },
         }

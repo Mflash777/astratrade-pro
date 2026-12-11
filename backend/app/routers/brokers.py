@@ -135,7 +135,8 @@ def submit_order(body: OrderIn, request: Request, user: User = Depends(get_curre
                          limit_price=body.limit_price if body.limit_price is not None else rec.limit_price,
                          stop_price=body.stop_price if body.stop_price is not None else rec.stop_price,
                          time_in_force=body.time_in_force, user_approved=True, approval_token=rec.token,
-                         client_order_id=f"atp-{rec.id}")
+                         client_order_id=f"atp-{rec.id}", take_profit_price=rec.take_profit_price,
+                         stop_loss_price=rec.stop_loss_price)
     rec.status = "approved"
     db.commit()
     audit(db, "trade.approved", f"recommendation:{rec.id}", {"broker": broker.name, "order": order.__dict__},
@@ -169,5 +170,6 @@ def cancel(order_id: str, request: Request, broker: str | None = None, user: Use
 def _rec_out(r: TradeRecommendation) -> dict:
     return {"id": r.id, "token": r.token, "symbol": r.symbol, "side": r.side, "qty": r.qty, "notional": r.notional,
             "order_type": r.order_type, "limit_price": r.limit_price, "stop_price": r.stop_price,
+            "take_profit_price": r.take_profit_price, "stop_loss_price": r.stop_loss_price,
             "rationale": r.rationale, "status": r.status, "broker_order_id": r.broker_order_id,
             "created_at": r.created_at.isoformat(), "decided_at": r.decided_at.isoformat() if r.decided_at else None}

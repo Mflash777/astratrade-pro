@@ -1,159 +1,162 @@
-"""Congressional (and executive-branch) stock trading disclosures.
+"""Congressional stock-trading disclosures (STOCK Act periodic transaction reports).
 
-Live source: Senate Stock Watcher's free public JSON dump
-(https://senatestockwatcher.com, data mirrored at
-https://senate-stock-watcher-data.s3-us-west-2.amazonaws.com) and House Stock
-Watcher's equivalent (https://housestockwatcher.com). Neither requires an API
-key. If ``QUIVER_API_KEY`` is set, Quiver Quantitative's congressional-trading
-endpoint (https://api.quiverquant.com) is used instead/first, since it's more
-current and includes committee-assignment context.
+The free Senate/House Stock Watcher feeds this module used before have shut down (their S3 buckets
+now return 403), so live data now needs one of:
 
-Falls back to a deterministic mock feed if all live sources fail, so the
-Council never breaks on a network hiccup -- but on a deployed instance with
-network access, the live path is always tried first.
+* ``FMP_API_KEY``    Financial Modeling Prep ``/stable/senate-trades`` and ``/stable/house-trades`` (free tier exists)
+* ``QUIVER_API_KEY`` Quiver Quantitative congressional trading feed (paid)
+
+Without either, a clearly-marked mock feed is used for demos and its signal carries almost no weight.
+
+Realism note: members have up to 45 days to disclose, so a trade is only knowable on its *disclosure* date.
+Signals here use the disclosure date, ignore anything disclosed more than 90 days ago, and weight trades by
+the midpoint of their reported dollar range.
 """
 
 from __future__ import annotations
 
 import os
-from datetime import datetime, timedelta, timezone
+import re
+from datetime import date, datetime, timedelta, timezone
 from typing import Any
 
 import httpx
 
 from .base import Signal, SignalSource
 
-SENATE_WATCHER_URL = "https://senate-stock-watcher-data.s3-us-west-2.amazonaws.com/aggregate/all_transactions.json"
-HOUSE_WATCHER_URL = "https://housestockwatcher.com/api/transactions"
-QUIVER_CONGRESS_URL = "https://api.quiverquant.com/beta/live/congresstrading"
+FMP_BASE = "https://financialmodelingprep.com/stable"
+QUIVER_CONGRESS_URL = "https://api.quiverquant.com/beta/historical/congresstrading/{symbol}"
+LOOKBACK_DAYS = 90
 
 
-def _quiver_trades(symbol: str) -> list[dict[str, Any]] | None:
+def amount_midpoint(text: str) -> float:
+    nums = [float(x.replace(",", "")) for x in re.findall(r"\$?([\d,]+)", text or "") if x.replace(",", "").isdigit()]
+    if len(nums) >= 2:
+        return (nums[0] + nums[1]) / 2
+    return nums[0] if nums else 8_000.0
+
+
+def _side(text: str) -> str:
+    t = (text or "").lower()
+    if "purchase" in t or t in ("buy", "p"):
+        return "buy"
+    if "sale" in t or "sell" in t or t == "s":
+        return "sell"
+    return "other"
+
+
+def _fmp(symbol: str) -> list[dict[str, Any]] | None:
+    key = os.getenv("FMP_API_KEY")
+    if not key:
+        return None
+    out: list[dict[str, Any]] = []
+    ok = False
+    for chamber in ("senate", "house"):
+        try:
+            r = httpx.get(f"{FMP_BASE}/{chamber}-trades", params={"symbol": symbol.upper(), "apikey": key}, timeout=12)
+            if r.status_code >= 400:
+                continue
+            rows = r.json()
+            if not isinstance(rows, list):
+                continue
+            ok = True
+            for row in rows:
+                name = row.get("representative") or " ".join(x for x in (row.get("firstName"), row.get("lastName")) if x) or row.get("office", "")
+                out.append({"chamber": chamber, "representative": name or "Unknown", "transaction": row.get("type", ""),
+                            "side": _side(row.get("type", "")), "amount_range": row.get("amount", ""),
+                            "transaction_date": row.get("transactionDate", ""), "disclosure_date": row.get("disclosureDate", ""),
+                            "owner": row.get("owner", ""), "source": "fmp", "link": row.get("link", "")})
+        except (httpx.HTTPError, ValueError):
+            continue
+    return out if ok else None
+
+
+def _quiver(symbol: str) -> list[dict[str, Any]] | None:
     key = os.getenv("QUIVER_API_KEY")
     if not key:
         return None
     try:
-        r = httpx.get(QUIVER_CONGRESS_URL, headers={"Authorization": f"Bearer {key}"}, timeout=10)
-        r.raise_for_status()
-        rows = [row for row in r.json() if row.get("Ticker", "").upper() == symbol.upper()]
-        return [
-            {
-                "chamber": "congress",
-                "representative": row.get("Representative") or row.get("Senator", "Unknown"),
-                "transaction": row.get("Transaction", "Unknown"),
-                "amount_range": row.get("Range", "Unknown"),
-                "date": row.get("TransactionDate", ""),
-                "party": row.get("Party", ""),
-                "source": "quiverquant",
-            }
-            for row in rows[:25]
-        ]
-    except Exception:
-        return None
-
-
-def _senate_trades(symbol: str) -> list[dict[str, Any]] | None:
-    try:
-        r = httpx.get(SENATE_WATCHER_URL, timeout=15)
-        r.raise_for_status()
-        rows = [row for row in r.json() if (row.get("ticker") or "").upper() == symbol.upper()]
-        return [
-            {
-                "chamber": "senate",
-                "representative": row.get("senator", "Unknown"),
-                "transaction": row.get("type", "Unknown"),
-                "amount_range": row.get("amount", "Unknown"),
-                "date": row.get("transaction_date", ""),
-                "party": "",
-                "source": "senate_stock_watcher",
-            }
-            for row in rows[:25]
-        ]
-    except Exception:
-        return None
-
-
-def _house_trades(symbol: str) -> list[dict[str, Any]] | None:
-    try:
-        r = httpx.get(HOUSE_WATCHER_URL, params={"ticker": symbol.upper()}, timeout=15)
+        r = httpx.get(QUIVER_CONGRESS_URL.format(symbol=symbol.upper()),
+                      headers={"Authorization": f"Bearer {key}", "Accept": "application/json"}, timeout=12)
         r.raise_for_status()
         rows = r.json()
-        if not isinstance(rows, list):
-            return None
-        return [
-            {
-                "chamber": "house",
-                "representative": row.get("representative", "Unknown"),
-                "transaction": row.get("type", "Unknown"),
-                "amount_range": row.get("amount", "Unknown"),
-                "date": row.get("transaction_date", ""),
-                "party": "",
-                "source": "house_stock_watcher",
-            }
-            for row in rows[:25]
-        ]
+        return [{"chamber": (row.get("House") or "congress").lower(), "representative": row.get("Representative", "Unknown"),
+                 "transaction": row.get("Transaction", ""), "side": _side(row.get("Transaction", "")),
+                 "amount_range": row.get("Range") or str(row.get("Amount", "")),
+                 "transaction_date": row.get("TransactionDate", ""), "disclosure_date": row.get("ReportDate", ""),
+                 "party": row.get("Party", ""), "source": "quiver"} for row in rows]
     except Exception:
         return None
 
 
 def _mock_trades(symbol: str, rng) -> list[dict[str, Any]]:
-    n = rng.randint(0, 4)
-    chambers = ["senate", "house"]
-    types = ["Purchase", "Sale (Full)", "Sale (Partial)", "Exchange"]
-    ranges = ["$1,001 - $15,000", "$15,001 - $50,000", "$50,001 - $100,000", "$100,001 - $250,000"]
-    names = ["A. Thompson", "R. Delgado", "M. Chen", "K. Walsh", "J. Okafor", "S. Lindgren"]
     out = []
-    for i in range(n):
+    for _ in range(rng.randint(0, 4)):
         d = datetime.now(timezone.utc) - timedelta(days=rng.randint(1, 60))
-        out.append({
-            "chamber": chambers[rng.randint(0, 1)],
-            "representative": names[rng.randint(0, len(names) - 1)],
-            "transaction": types[rng.randint(0, len(types) - 1)],
-            "amount_range": ranges[rng.randint(0, len(ranges) - 1)],
-            "date": d.strftime("%Y-%m-%d"),
-            "party": "",
-            "source": "mock",
-        })
+        t = rng.choice(["Purchase", "Sale (Full)", "Sale (Partial)"])
+        out.append({"chamber": rng.choice(["senate", "house"]), "representative": "[MOCK] Member", "transaction": t, "side": _side(t),
+                    "amount_range": rng.choice(["$1,001 - $15,000", "$15,001 - $50,000", "$50,001 - $100,000"]),
+                    "transaction_date": (d - timedelta(days=20)).strftime("%Y-%m-%d"), "disclosure_date": d.strftime("%Y-%m-%d"),
+                    "source": "mock"})
     return out
 
 
+def _parse_date(s: str) -> date | None:
+    try:
+        return datetime.strptime((s or "")[:10], "%Y-%m-%d").date()
+    except ValueError:
+        return None
+
+
 def get_congress_trades(symbol: str, rng=None) -> dict[str, Any]:
-    """Returns {"trades": [...], "live": bool} -- live is False only if every
-    live source failed and we fell back to the deterministic mock feed."""
-    trades = _quiver_trades(symbol)
-    if trades is None:
-        senate = _senate_trades(symbol) or []
-        house = _house_trades(symbol) or []
-        trades = senate + house
-    if trades:
-        return {"trades": trades, "live": True}
+    """``{"trades": [...], "live": bool, "source": str}``. ``live`` is False only for the mock fallback."""
+    for fn, name in ((_fmp, "fmp"), (_quiver, "quiver")):
+        trades = fn(symbol)
+        if trades is not None:
+            trades.sort(key=lambda t: t.get("disclosure_date") or t.get("transaction_date") or "", reverse=True)
+            return {"trades": trades[:50], "live": True, "source": name}
     if rng is not None:
-        return {"trades": _mock_trades(symbol, rng), "live": False}
-    return {"trades": [], "live": True}  # genuinely zero disclosed trades is a valid live result
+        return {"trades": _mock_trades(symbol, rng), "live": False, "source": "mock"}
+    return {"trades": [], "live": False, "source": "none",
+            "note": "Set FMP_API_KEY or QUIVER_API_KEY for congressional trading data."}
+
+
+def summarize(trades: list[dict[str, Any]], today: date | None = None) -> dict[str, Any]:
+    today = today or datetime.now(timezone.utc).date()
+    recent, lags = [], []
+    for t in trades:
+        disc, txn = _parse_date(t.get("disclosure_date", "")), _parse_date(t.get("transaction_date", ""))
+        if disc and txn:
+            lags.append((disc - txn).days)
+        when = disc or txn
+        if when and (today - when).days <= LOOKBACK_DAYS:
+            recent.append(t)
+    buy_usd = sum(amount_midpoint(t["amount_range"]) for t in recent if t.get("side") == "buy")
+    sell_usd = sum(amount_midpoint(t["amount_range"]) for t in recent if t.get("side") == "sell")
+    total = buy_usd + sell_usd
+    return {"recent_trades": len(recent), "buy_usd_est": round(buy_usd), "sell_usd_est": round(sell_usd),
+            "net_flow_score": round((buy_usd - sell_usd) / total, 3) if total else 0.0,
+            "members": sorted({t.get("representative", "") for t in recent}),
+            "median_disclosure_lag_days": sorted(lags)[len(lags) // 2] if lags else None}
 
 
 class CongressTradingSource(SignalSource):
-    """Feeds the Political Analyst persona with real congressional/executive
-    stock-trading disclosures for the symbol being analyzed."""
-
     name = "congress_trading"
     category = "political"
 
     def fetch(self, symbol: str) -> list[Signal]:
-        rng = self.rng(symbol, "congress")
-        result = get_congress_trades(symbol, rng)
-        trades = result["trades"]
-        if not trades:
-            return [Signal(self.name, self.category, symbol, "No recent congressional trading disclosures found",
-                            score=0.0, confidence=0.2, details={"trades": [], "live": result["live"]})]
-        buys = sum(1 for t in trades if "purchase" in t["transaction"].lower())
-        sells = sum(1 for t in trades if "sale" in t["transaction"].lower())
-        net = buys - sells
-        score = max(-1.0, min(1.0, net * 0.2))
-        tag = "live" if result["live"] else "modeled (live feed unavailable)"
-        return [Signal(
-            self.name, self.category, symbol,
-            f"{len(trades)} congressional trade disclosure(s) for {symbol.upper()} ({buys} buy, {sells} sell) [{tag}]",
-            score=score, confidence=0.55 if result["live"] else 0.25,
-            details={"trades": trades, "live": result["live"]},
-        )]
+        result = get_congress_trades(symbol, self.rng(symbol, "congress"))
+        s = summarize(result["trades"])
+        live = result["live"]
+        if s["recent_trades"] == 0:
+            return [Signal(self.name, self.category, symbol, f"No congressional trades disclosed in the last {LOOKBACK_DAYS} days",
+                           score=0.0, confidence=0.2 if live else 0.0,
+                           details={**s, "trades": result["trades"][:10], "live": live, "mock": not live})]
+        # Research on following congressional trades is mixed, so even live data is a modest-confidence signal.
+        score = max(-1.0, min(1.0, s["net_flow_score"] * min(1.0, s["recent_trades"] / 4)))
+        tag = "" if live else " [MOCK]"
+        return [Signal(self.name, self.category, symbol,
+                       f"{s['recent_trades']} congressional trade(s) disclosed in {LOOKBACK_DAYS}d: ~${s['buy_usd_est']:,} bought, "
+                       f"~${s['sell_usd_est']:,} sold{tag}",
+                       score=score, confidence=0.4 if live else 0.05,
+                       details={**s, "trades": result["trades"][:15], "live": live, "source": result["source"], "mock": not live})]

@@ -22,7 +22,10 @@ def run_backtest(symbol: str, strategy_key: str, days: int = 365, initial_cash: 
     df = get_history(symbol, days + 260).reset_index(drop=True)  # warm-up for indicators
     strat = get_strategy(strategy_key, **(strategy_params or {}))
     context = {"fundamentals": get_fundamentals(symbol), "council_score": council_score}
-    target = strat.signals(df, context).clip(0, 1)
+    # Shift by one bar: a signal computed from today's close can only be traded tomorrow. Without this the old
+    # backtester bought at the same close it used to decide, which inflated results. (Fundamental / AI-hybrid
+    # strategies still use *today's* fundamentals and Council score across history; see quant/ for a stricter engine.)
+    target = strat.signals(df, context).clip(0, 1).shift(1).fillna(0.0)
 
     cash, qty = initial_cash, 0.0
     equity, trades = [], []

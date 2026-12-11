@@ -69,7 +69,8 @@ def mock_fundamentals(symbol: str) -> dict[str, Any]:
 
 
 def get_fundamentals(symbol: str) -> dict[str, Any]:
-    return _alpha_vantage_overview(symbol.upper()) or mock_fundamentals(symbol)
+    from .yahoo_extras import fundamentals as yahoo_fundamentals
+    return _alpha_vantage_overview(symbol.upper()) or yahoo_fundamentals(symbol) or mock_fundamentals(symbol)
 
 
 def get_sec_filings(symbol: str, limit: int = 8) -> list[dict[str, Any]]:
@@ -102,6 +103,15 @@ def get_sec_filings(symbol: str, limit: int = 8) -> list[dict[str, Any]]:
 
 
 def get_earnings_transcript_summary(symbol: str) -> dict[str, Any]:
+    """Latest reported EPS surprise from Yahoo when available. Guidance and themes need a transcript source
+    (not wired up), so for real data they are reported as unknown rather than invented."""
+    from .yahoo_extras import earnings_surprises, next_earnings_date
+    real = earnings_surprises(symbol)
+    if real:
+        last = real[0]
+        return {"symbol": symbol.upper(), "quarter": last["date"], "eps_surprise_pct": last["surprise_pct"] or 0.0,
+                "revenue_surprise_pct": None, "guidance": "unknown", "management_tone": "unknown", "key_themes": [],
+                "history": real, "next_earnings_date": next_earnings_date(symbol), "source": "yahoo"}
     rng = FundamentalsSource().rng(symbol, "earnings")
     beat = rng.random() > 0.35
     guidance = rng.choice(["raised", "maintained", "lowered"])
@@ -126,6 +136,7 @@ class FundamentalsSource(SignalSource):
 
     def fetch(self, symbol: str) -> list[Signal]:
         f = get_fundamentals(symbol)
+        fmock = f.get("source") == "mock"
         signals: list[Signal] = []
         pe = f.get("pe_ratio")
         if pe:
@@ -144,12 +155,19 @@ class FundamentalsSource(SignalSource):
         if de is not None:
             signals.append(Signal(self.name, "fundamental", symbol, f"Leverage D/E {de}",
                                   score=max(-1, min(1, (1.0 - de) * 0.6)), confidence=0.5, details={"debt_to_equity": de}))
+        for sig in signals:
+            sig.details["mock"] = fmock
+            if fmock:
+                sig.confidence = min(sig.confidence, 0.15)
         e = get_earnings_transcript_summary(symbol)
-        gscore = {"raised": 0.7, "maintained": 0.1, "lowered": -0.7}[e["guidance"]]
+        emock = e.get("source") == "mock"
+        gscore = {"raised": 0.7, "maintained": 0.1, "lowered": -0.7}.get(e["guidance"], 0.0)
         signals.append(Signal(self.name, "earnings", symbol, f"Earnings: EPS surprise {e['eps_surprise_pct']:+.1f}%, guidance {e['guidance']}",
-                              score=max(-1, min(1, e["eps_surprise_pct"] / 10 * 0.5 + gscore * 0.5)), confidence=0.7, details=e))
+                              score=max(-1, min(1, e["eps_surprise_pct"] / 10 * 0.5 + gscore * 0.5)),
+                              confidence=0.15 if emock else 0.6, details={**e, "mock": emock}))
         filings = get_sec_filings(symbol, 5)
         insider_sales = sum(1 for x in filings if x["form"] == "4")
         signals.append(Signal(self.name, "sec", symbol, f"{len(filings)} recent SEC filings ({insider_sales} Form 4)",
-                              score=-0.1 * insider_sales, confidence=0.3, details={"filings": filings}))
+                              score=-0.1 * insider_sales, confidence=0.3,
+                              details={"filings": filings, "mock": any(x.get("source") == "mock" for x in filings)}))
         return signals
