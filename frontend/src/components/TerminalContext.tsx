@@ -62,7 +62,8 @@ export function TerminalProvider({ children }: { children: React.ReactNode }) {
     const saved = typeof window !== "undefined" && localStorage.getItem("atp_symbol");
     if (saved) setSymbolState(saved);
     api.me().then(setUser).catch(() => setToken(null));
-    return onModeChange(setDemo);
+    const unsubscribe = onModeChange(setDemo);
+    return () => { unsubscribe(); };
   }, []);
 
   const runCommand = useCallback((raw: string) => {
