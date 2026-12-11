@@ -41,7 +41,7 @@ def history(symbol: str, days: int = Query(180, ge=20, le=1500)) -> dict:
     df = get_history(_check(symbol), days)
     return {"symbol": symbol.upper(), "bars": [
         {"date": str(d.date()), "open": float(o), "high": float(h), "low": float(lo), "close": float(c), "volume": int(v)}
-        for d, o, h, lo, c, v in zip(df["date"], df["open"], df["high"], df["low"], df["close"], df["volume"])]}
+        for d, o, h, lo, c, v in zip(df["date"], df["open"], df["high"], df["low"], df["close"], df["volume"], strict=True)]}
 
 
 @router.get("/indicators/{symbol}")

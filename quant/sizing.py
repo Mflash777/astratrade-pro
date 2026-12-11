@@ -136,7 +136,7 @@ def risk_ladder(trade_r: list[float], trades_per_year: float, equity: float, max
         peak = np.maximum.accumulate(np.concatenate([np.ones((n_sims, 1)), path], axis=1), axis=1)[:, 1:]
         mdd = ((path / peak) - 1).min(axis=1)
         ret = (final - 1) * 100
-        row = {"risk_per_trade_pct": risk,
+        row: dict[str, Any] = {"risk_per_trade_pct": risk,
                "return_pct": {p: round(float(np.percentile(ret, p)), 2) for p in (5, 25, 50, 75, 95)},
                "expected_return_pct": round(float(ret.mean()), 2),
                "max_drawdown_pct": {p: round(float(np.percentile(-mdd * 100, p)), 2) for p in (50, 95)},

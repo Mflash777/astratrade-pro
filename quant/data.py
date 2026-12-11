@@ -115,7 +115,7 @@ def load_bars(symbol: str, days: int = 756, adjusted: bool = True, allow_synthet
     hit = _CACHE.get(key)
     if hit and time.time() - hit[0] < CACHE_TTL and (allow_synthetic or not hit[1].synthetic):
         return hit[1]
-    prefer = (prefer or os.getenv("QUANT_DATA_SOURCE", "")).lower()
+    prefer = (prefer or os.getenv("QUANT_DATA_SOURCE") or "").lower()
     order = ["alpaca", "yahoo"] if prefer != "yahoo" else ["yahoo", "alpaca"]
     if prefer == "synthetic":
         order = []

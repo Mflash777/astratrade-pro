@@ -11,7 +11,7 @@ import pandas as pd
 
 from ai_council import CouncilOrchestrator
 from brokers.paper import PaperBroker
-from brokers.base import OrderRequest
+from brokers.base import OrderRequest, OrderSide
 from data_sources.fundamentals import get_fundamentals
 from data_sources.market_data import get_history
 
@@ -54,7 +54,7 @@ class ForwardSession:
             desired = per_symbol * target / px
             delta = desired - held
             if abs(delta * px) > max(50.0, equity * 0.005):
-                side = "buy" if delta > 0 else "sell"
+                side: OrderSide = "buy" if delta > 0 else "sell"
                 order = OrderRequest(symbol=sym, side=side, qty=round(abs(delta), 4), user_approved=True,
                                      approval_token="simulation")
                 res = self.broker.submit_order(order)

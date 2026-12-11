@@ -2,6 +2,7 @@
 mechanics (no look-ahead, limits respected, sane output shapes), never whether a strategy makes money."""
 
 import os
+from typing import Any
 
 import numpy as np
 import pandas as pd
@@ -147,7 +148,7 @@ def test_bracket_order_validation():
                       stop_loss_price=95, user_approved=True)
     ok.validate()
     for bad in (dict(stop_loss_price=101), dict(take_profit_price=99), dict(qty=1.5), dict(time_in_force="ioc")):
-        args = dict(symbol="AAPL", side="buy", qty=5, order_type="limit", limit_price=100, take_profit_price=110,
+        args: dict[str, Any] = dict(symbol="AAPL", side="buy", qty=5, order_type="limit", limit_price=100, take_profit_price=110,
                     stop_loss_price=95, user_approved=True) | bad
         with pytest.raises(BrokerError):
             OrderRequest(**args).validate()

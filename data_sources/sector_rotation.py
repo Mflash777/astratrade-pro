@@ -22,7 +22,7 @@ def _ret(symbol: str, lookback: int) -> float:
 
 def sector_heatmap() -> list[dict[str, Any]]:
     bench_1m, bench_3m = _ret("SPY", 21), _ret("SPY", 63)
-    rows = []
+    rows: list[dict[str, Any]] = []
     for sector, syms in SECTOR_PROXIES.items():
         r1 = sum(_ret(s, 21) for s in syms) / len(syms)
         r3 = sum(_ret(s, 63) for s in syms) / len(syms)

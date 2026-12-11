@@ -16,7 +16,7 @@ class FundamentalInvestor(Persona):
         sig = self.relevant_signals(bundle)
         score, conf = self.weighted(sig)
         f = bundle["fundamentals"]
-        earn = next((s["details"] for s in sig if s["category"] == "earnings"), {})
+        earn: dict[str, Any] = next((s["details"] for s in sig if s["category"] == "earnings"), {})
         points = [
             f"P/E {f.get('pe_ratio')} (fwd {f.get('forward_pe')}), PEG {f.get('peg')}",
             f"Revenue growth {(f.get('revenue_growth_yoy') or 0):+.1%}, margin {(f.get('profit_margin') or 0):.1%}",

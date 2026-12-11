@@ -71,7 +71,7 @@ def run_backtest(symbol: str, strategy_key: str, days: int = 365, initial_cash: 
         "benchmark_metrics": performance_metrics(bench),
         "trade_stats": trade_stats(trades),
         "equity_curve": [{"date": str(d.date()), "equity": round(float(v), 2), "benchmark": round(float(b), 2)}
-                         for d, v, b in zip(eq.index, eq.values, bench.values)],
+                         for d, v, b in zip(eq.index, eq.values, bench.values, strict=True)],
         "drawdown": drawdown_series(eq),
         "trades": trades,
     }

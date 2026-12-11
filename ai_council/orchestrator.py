@@ -27,7 +27,7 @@ class CouncilOrchestrator:
 
     def deliberate(self, bundle: dict[str, Any], question: str | None = None) -> dict[str, Any]:
         opinions: list[PersonaOpinion] = [p.analyze(bundle) for p in self.personas]
-        debate = [p.rebut(o, opinions) for p, o in zip(self.personas, opinions)]
+        debate = [p.rebut(o, opinions) for p, o in zip(self.personas, opinions, strict=True)]
         votes = {"BUY": 0, "HOLD": 0, "SELL": 0}
         for o in opinions:
             votes[o.vote] += 1
@@ -60,7 +60,7 @@ class CouncilOrchestrator:
         for p in risk.key_points:
             if p.startswith("Max position size:"):
                 try:
-                    return float(p.split(":")[1].strip().rstrip("% of portfolio"))
+                    return float(p.split(":")[1].split("%")[0].strip())
                 except ValueError:
                     break
         return 5.0

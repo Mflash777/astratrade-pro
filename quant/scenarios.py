@@ -120,6 +120,7 @@ def simulate(model: str, r: np.ndarray, horizon: int, n: int, rng: np.random.Gen
              drift_prior: float = 0.07) -> tuple[np.ndarray, dict[str, Any]]:
     """Return an (n, horizon) array of daily log returns and the fitted parameters."""
     mu = _shrunk_mu(r, drift_shrinkage, drift_prior)
+    p: dict[str, Any]
     if model == "gbm":
         s = float(r.std())
         return rng.normal(mu, s, size=(n, horizon)), {"mu_daily": mu, "sigma_daily": s}
@@ -258,13 +259,12 @@ def run_scenarios(symbol: str, horizon_days: int = 21, n_paths: int = 10_000, mo
     r = np.diff(np.log(close))
     price = float(close[-1])
     rng = np.random.default_rng(seed)
-    kw = {"drift_shrinkage": drift_shrinkage, "drift_prior": drift_prior}
     per_model, all_paths, params = {}, {}, {}
     for m in models:
-        paths, p = simulate(m, r[-1260:], horizon_days, n_paths, rng, **kw)
+        paths, p = simulate(m, r[-1260:], horizon_days, n_paths, rng, drift_shrinkage=drift_shrinkage, drift_prior=drift_prior)
         all_paths[m], params[m] = paths, p
         per_model[m] = _summary(paths, price, stop, target, target_return_pct)
-    calib = calibrate(r, horizon_days, models, **kw) if do_calibrate and len(r) > 600 else {}
+    calib = calibrate(r, horizon_days, models, drift_shrinkage=drift_shrinkage, drift_prior=drift_prior) if do_calibrate and len(r) > 600 else {}
     if calib:
         inv = {m: 1 / max(calib[m]["crps"], 1e-9) for m in models if m in calib}
         tot = sum(inv.values())

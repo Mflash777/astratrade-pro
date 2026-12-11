@@ -9,11 +9,13 @@ from __future__ import annotations
 
 import secrets
 from datetime import datetime, timezone
+from typing import cast
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
+from brokers.base import OrderSide, OrderType, TimeInForce
 from brokers import BROKER_REGISTRY, ApprovalRequired, BrokerError, OrderRequest, get_broker
 
 from ..audit import audit
@@ -130,11 +132,11 @@ def submit_order(body: OrderIn, request: Request, user: User = Depends(get_curre
     if not getattr(broker, "paper", True) and body.confirm_phrase != "I APPROVE":
         raise HTTPException(400, 'Live trading requires confirm_phrase="I APPROVE"')
 
-    order = OrderRequest(symbol=rec.symbol, side=rec.side, qty=body.qty if body.qty is not None else (rec.qty if body.notional is None else None),
-                         notional=body.notional, order_type=body.order_type or rec.order_type,
+    order = OrderRequest(symbol=rec.symbol, side=cast(OrderSide, rec.side), qty=body.qty if body.qty is not None else (rec.qty if body.notional is None else None),
+                         notional=body.notional, order_type=cast(OrderType, body.order_type or rec.order_type),
                          limit_price=body.limit_price if body.limit_price is not None else rec.limit_price,
                          stop_price=body.stop_price if body.stop_price is not None else rec.stop_price,
-                         time_in_force=body.time_in_force, user_approved=True, approval_token=rec.token,
+                         time_in_force=cast(TimeInForce, body.time_in_force), user_approved=True, approval_token=rec.token,
                          client_order_id=f"atp-{rec.id}", take_profit_price=rec.take_profit_price,
                          stop_loss_price=rec.stop_loss_price)
     rec.status = "approved"

@@ -40,12 +40,12 @@ def _guard(fn, *a, **kw):
 
 
 class RiskIn(BaseModel):
-    risk_per_trade_pct: float = Field(1.0, gt=0, le=5)
-    max_position_pct: float = Field(20.0, gt=0, le=100)
-    max_portfolio_heat_pct: float = Field(6.0, gt=0, le=30)
-    max_positions: int = Field(8, ge=1, le=50)
-    kelly_fraction: float = Field(0.25, ge=0, le=1)
-    min_cash_reserve_pct: float = Field(5.0, ge=0, le=100)
+    risk_per_trade_pct: float = Field(default=1.0, gt=0, le=5)
+    max_position_pct: float = Field(default=20.0, gt=0, le=100)
+    max_portfolio_heat_pct: float = Field(default=6.0, gt=0, le=30)
+    max_positions: int = Field(default=8, ge=1, le=50)
+    kelly_fraction: float = Field(default=0.25, ge=0, le=1)
+    min_cash_reserve_pct: float = Field(default=5.0, ge=0, le=100)
     fractional_shares: bool = False
 
     def cfg(self) -> RiskConfig:
@@ -90,7 +90,7 @@ class SizeIn(BaseModel):
     win_rate: float | None = Field(None, ge=0, le=1)
     payoff_ratio: float | None = Field(None, gt=0)
     avg_dollar_volume: float | None = None
-    risk: RiskIn = RiskIn()
+    risk: RiskIn = Field(default_factory=RiskIn)
 
 
 @router.post("/size")
@@ -105,7 +105,7 @@ class BacktestIn(BaseModel):
     years: float = Field(5, ge=1, le=20)
     initial_equity: float = Field(10_000, gt=0)
     oos_fraction: float = Field(0.4, ge=0, lt=1)
-    risk: RiskIn = RiskIn()
+    risk: RiskIn = Field(default_factory=RiskIn)
     half_spread_bps: float = 2.0
     include_trades: bool = False
 
@@ -180,7 +180,7 @@ class PlanIn(BaseModel):
     equity: float | None = Field(None, gt=0, description="Leave empty to read equity and cash from the connected broker")
     cash: float | None = None
     broker: str | None = None
-    risk: RiskIn = RiskIn()
+    risk: RiskIn = Field(default_factory=RiskIn)
     n_paths: int = Field(5000, ge=500, le=20_000)
     create_pending_order: bool = False
 
